@@ -92,14 +92,23 @@ class FrameGenService : Service() {
         }
 
         fun notifyGameDetected(context: Context, packageName: String) {
+            // Accessibility events can arrive while the app's foreground service
+            // is stopped. Never call startForegroundService for this event alone:
+            // ACTION_GAME_DETECTED does not create a foreground notification and
+            // Android would kill the process with ForegroundServiceDidNotStartInTime.
+            if (!isRunning) {
+                Log.d(TAG, "Ignoring game event while FrameGen is stopped: $packageName")
+                return
+            }
             val intent = Intent(context, FrameGenService::class.java).apply {
                 action = ACTION_GAME_DETECTED
                 putExtra(EXTRA_PACKAGE, packageName)
             }
-            context.startForegroundService(intent)
+            context.startService(intent)
         }
 
         fun notifyGameClosed(context: Context) {
+            if (!isRunning) return
             val intent = Intent(context, FrameGenService::class.java).apply {
                 action = ACTION_GAME_CLOSED
             }
