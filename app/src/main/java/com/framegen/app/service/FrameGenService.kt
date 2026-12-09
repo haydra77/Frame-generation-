@@ -213,9 +213,20 @@ class FrameGenService : Service() {
         if (!enabled || !isRunning) return
         if (currentGamePackage == packageName && isActivelyGenerating) return
 
-        Log.i(TAG, "Game detected: $packageName — activating frame generation")
         currentGamePackage = packageName
 
+        // Explicit no-Shizuku diagnostic mode: accessibility detection and overlay
+        // only. Never call ShizukuShell or claim that Vulkan frame generation is active.
+        if (prefs.getBoolean("no_shizuku_detection_mode", false)) {
+            isActivelyGenerating = false
+            Log.i(TAG, "No-Shizuku test: detected $packageName; Vulkan injection is disabled")
+            FpsOverlayService.show(this, currentMode.let { when (it) { 1 -> 60f; 2 -> 90f; 3 -> 120f; else -> 60f } })
+            updateNotification()
+            sendBroadcast(Intent("com.framegen.app.STATE_CHANGED"))
+            return
+        }
+
+        Log.i(TAG, "Game detected: $packageName — activating frame generation")
         // Inject Vulkan layer (for next game start; if already running, layer is already loaded)
         activateForGame(packageName)
     }
