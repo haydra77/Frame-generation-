@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.Log
 import android.view.View
 import android.widget.*
@@ -172,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         switchThermal = findViewById(R.id.switchThermal)
 
         // Populate spinners
-        val methods = arrayOf("Shizuku (recommended)", "ADB WiFi Debug", "Accessibility Hook")
+        val methods = arrayOf("Shizuku (recommended)", "ADB WiFi Debug", "Accessibility detection + Shizuku")
         spinnerMethod.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, methods)
 
         val modes = arrayOf("RIFE (Balanced)", "RIFE (Quality)", "MVA Fast", "Low Latency")
@@ -485,9 +486,26 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val method = spinnerMethod.selectedItemPosition
+        if (method == 2 && !isAccessibilityEnabled()) {
+            AlertDialog.Builder(this, R.style.Theme_FrameGen)
+                .setTitle("Accessibility Service Required")
+                .setMessage("Enable FrameGen Game Detector in Android Accessibility settings first. Actual Vulkan layer injection still requires Shizuku permission.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+            return
+        }
+        if (method == 2 && !com.framegen.app.util.ShizukuShell.isAvailable()) {
+            Toast.makeText(this, "Shizuku must be running and authorized. Accessibility alone cannot write Android GPU debug settings.", Toast.LENGTH_LONG).show()
+            return
+        }
+
         lifecycleScope.launch {
-            // Step 1: Inject Vulkan layer via chosen method
-            val method = spinnerMethod.selectedItemPosition
+            // Accessibility detects the foreground game; Shizuku performs the
+            // privileged gpu_debug_layers write. Accessibility itself is not a shell.
             val success = withContext(Dispatchers.IO) {
                 injectVulkanLayer(selectedPackage!!, method)
             }
@@ -545,9 +563,11 @@ class MainActivity : AppCompatActivity() {
                 com.framegen.app.util.ShizukuShell.injectLayer(targetPackage, packageName)
             }
             2 -> {
-                // Accessibility fallback
-                Log.i(TAG, "Using accessibility hook method")
-                true
+                // Accessibility is used only for foreground/game detection.
+                // Shizuku (ADB shell UID) is still required to write gpu_debug_layers.
+                Log.i(TAG, "Using accessibility detection + Shizuku injection")
+                com.framegen.app.util.ShizukuShell.isAvailable() &&
+                    com.framegen.app.util.ShizukuShell.injectLayer(targetPackage, packageName)
             }
             else -> false
         }
@@ -652,12 +672,16 @@ class MainActivity : AppCompatActivity() {
     // ================================================================
 
     private fun isAccessibilityEnabled(): Boolean {
-        val service = "$packageName/${GameDetectorService::class.java.canonicalName}"
+        val expected = "$packageName/${GameDetectorService::class.java.name}"
         return try {
-            val enabled = Settings.Secure.getString(contentResolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            enabled?.contains(service) == true
-        } catch (_: Exception) {
+            val enabled = Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            val splitter = TextUtils.SimpleStringSplitter(':').apply { setString(enabled) }
+            splitter.any { it.equals(expected, ignoreCase = true) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to read accessibility state", e)
             false
         }
     }
