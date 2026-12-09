@@ -138,7 +138,11 @@ class FrameGenService : Service() {
         // Restore saved settings
         enabled = prefs.getBoolean(PREF_ENABLED, true)
         currentMode = prefs.getInt(PREF_MODE, 1)
-        currentQuality = prefs.getFloat(PREF_QUALITY, 0.5f)
+        // Older builds may have stored quality as an Int. SharedPreferences.getFloat()
+        // throws ClassCastException when the stored value is numeric but not a Float.
+        // Read it as Number so existing settings migrate safely without clearing prefs.
+        currentQuality = (prefs.all[PREF_QUALITY] as? Number)?.toFloat()
+            ?.coerceIn(0f, 1f) ?: 0.5f
 
         createNotificationChannels()
     }
