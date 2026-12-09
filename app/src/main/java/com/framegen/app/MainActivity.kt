@@ -173,7 +173,7 @@ class MainActivity : AppCompatActivity() {
         switchThermal = findViewById(R.id.switchThermal)
 
         // Populate spinners
-        val methods = arrayOf("Shizuku (recommended)", "ADB WiFi Debug", "Accessibility detection + Shizuku")
+        val methods = arrayOf("Shizuku (legacy)", "ADB WiFi Debug (legacy)", "No Shizuku — detection/overlay test")
         spinnerMethod.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, methods)
 
         val modes = arrayOf("RIFE (Balanced)", "RIFE (Quality)", "MVA Fast", "Low Latency")
@@ -490,7 +490,7 @@ class MainActivity : AppCompatActivity() {
         if (method == 2 && !isAccessibilityEnabled()) {
             AlertDialog.Builder(this, R.style.Theme_FrameGen)
                 .setTitle("Accessibility Service Required")
-                .setMessage("Enable FrameGen Game Detector in Android Accessibility settings first. Actual Vulkan layer injection still requires Shizuku permission.")
+                .setMessage("Enable FrameGen Game Detector in Accessibility settings. No-Shizuku test mode only detects the foreground game and displays the overlay; it does NOT inject the Vulkan layer or generate interpolated frames.")
                 .setPositiveButton("Open Settings") { _, _ ->
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
@@ -498,42 +498,44 @@ class MainActivity : AppCompatActivity() {
                 .show()
             return
         }
-        if (method == 2 && !com.framegen.app.util.ShizukuShell.isAvailable()) {
-            Toast.makeText(this, "Shizuku must be running and authorized. Accessibility alone cannot write Android GPU debug settings.", Toast.LENGTH_LONG).show()
-            return
-        }
 
         lifecycleScope.launch {
-            // Accessibility detects the foreground game; Shizuku performs the
-            // privileged gpu_debug_layers write. Accessibility itself is not a shell.
-            val success = withContext(Dispatchers.IO) {
+            // Method 2 is deliberately detection/overlay-only. Android does not
+            // let an ordinary app write gpu_debug_layers for another app.
+            val success = if (method == 2) true else withContext(Dispatchers.IO) {
                 injectVulkanLayer(selectedPackage!!, method)
             }
 
             if (!success) {
                 Toast.makeText(this@MainActivity,
-                    "Failed to inject Vulkan layer. Check Shizuku/ADB.", Toast.LENGTH_LONG).show()
+                    "Vulkan layer setup failed. Legacy methods require their privileged bridge.", Toast.LENGTH_LONG).show()
                 return@launch
             }
 
-            // Step 2: Start the background service
-            FrameGenService.start(this@MainActivity)
+            getSharedPreferences(FrameGenService.PREF_NAME, MODE_PRIVATE)
+                .edit().putBoolean("no_shizuku_detection_mode", method == 2).apply()
 
+            FrameGenService.start(this@MainActivity)
             this@MainActivity.isActive = true
             updateUI()
             startStatsMonitor()
 
-            Toast.makeText(this@MainActivity,
-                "Frame generation enabled for $selectedAppName", Toast.LENGTH_SHORT).show()
+            val message = if (method == 2)
+                "Detection test enabled — Vulkan frame generation is NOT active"
+            else "FrameGen service started for $selectedAppName"
+            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
         }
     }
 
     private fun stopFrameGeneration() {
         lifecycleScope.launch {
-            // Clean up GPU debug layers
-            withContext(Dispatchers.IO) {
-                cleanupVulkanLayer()
+            val noShizukuMode = getSharedPreferences(FrameGenService.PREF_NAME, MODE_PRIVATE)
+                .getBoolean("no_shizuku_detection_mode", false)
+            if (!noShizukuMode) {
+                withContext(Dispatchers.IO) { cleanupVulkanLayer() }
             }
+            getSharedPreferences(FrameGenService.PREF_NAME, MODE_PRIVATE)
+                .edit().putBoolean("no_shizuku_detection_mode", false).apply()
 
             FrameGenService.stop(this@MainActivity)
             statsJob?.cancel()
