@@ -112,12 +112,22 @@ class GameDetectorService : AccessibilityService() {
 
         Log.d(TAG, "Window changed to: $packageName")
 
-        val isGame = isGamePackage(packageName)
+        val prefs = getSharedPreferences("framegen_prefs", MODE_PRIVATE)
+        val selectedPackage = prefs.getString("selectedPackage", null)
+        val detectionOnly = prefs.getBoolean("no_shizuku_detection_mode", false)
+
+        // The app selected in Game Picker is authoritative. Do not reject it
+        // just because Android omitted CATEGORY_GAME or its package is unknown.
+        val isSelectedTarget = !selectedPackage.isNullOrBlank() &&
+            packageName.equals(selectedPackage, ignoreCase = true)
+        val isGame = isSelectedTarget || isGamePackage(packageName)
+
+        Log.d(TAG, "Window package=$packageName selected=$selectedPackage targetMatch=$isSelectedTarget detectionOnly=$detectionOnly")
 
         if (isGame && !currentGameActive) {
             // Game launched!
             currentGameActive = true
-            Log.i(TAG, "🎮 Game detected: $packageName")
+            Log.i(TAG, "Game detected: $packageName (selectedTarget=$isSelectedTarget)")
             FrameGenService.notifyGameDetected(this, packageName)
 
         } else if (!isGame && currentGameActive) {
