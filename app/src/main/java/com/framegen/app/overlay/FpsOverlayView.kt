@@ -99,6 +99,9 @@ class FpsOverlayView(context: Context) : FrameLayout(context) {
     private var isGenerating = false
     private var isThrottled = false
     private var targetFps = 60f
+    // Detection-only mode has no live Vulkan telemetry; avoid presenting zeroes as measurements.
+    private val detectionOnly = context.getSharedPreferences("framegen_prefs", Context.MODE_PRIVATE)
+        .getBoolean("no_shizuku_detection_mode", false)
     private var framesGenerated = 0L
     private var framesDropped = 0L
 
@@ -260,12 +263,12 @@ class FpsOverlayView(context: Context) : FrameLayout(context) {
 
         // ── Header: Big FPS number ──
         y += 38f
-        val fpsText = "%.0f".format(currentOutputFps)
+        val fpsText = if (detectionOnly) "N/A" else "%.0f".format(currentOutputFps)
         canvas.drawText(fpsText, 12f, y, fpsPaint)
 
         // "FPS" label next to number
         val fpsWidth = fpsPaint.measureText(fpsText)
-        canvas.drawText("FPS", 12f + fpsWidth + 6f, y, labelPaint)
+        canvas.drawText(if (detectionOnly) "DETECTION" else "FPS", 12f + fpsWidth + 6f, y, labelPaint)
 
         // Gen indicator
         if (isGenerating) {
@@ -274,7 +277,8 @@ class FpsOverlayView(context: Context) : FrameLayout(context) {
 
         // ── Input → Output line ──
         y += 22f
-        val inputOutputText = "%.0f → %.0f fps".format(currentInputFps, currentOutputFps)
+        val inputOutputText = if (detectionOnly) "GAME DETECTED • NO FG" else
+            "%.0f → %.0f fps".format(currentInputFps, currentOutputFps)
         canvas.drawText(inputOutputText, 12f, y, valuePaint)
 
         // Multiplier badge
@@ -297,7 +301,7 @@ class FpsOverlayView(context: Context) : FrameLayout(context) {
             else -> Color.rgb(0, 255, 136)
         }
         val tempPaint = Paint(valuePaint).apply { color = tempColor; textSize = 20f }
-        canvas.drawText("%.0f°C".format(gpuTemp), w - 70f, y, tempPaint)
+        canvas.drawText(if (detectionOnly) "N/A" else "%.0f°C".format(gpuTemp), w - 70f, y, tempPaint)
         if (isThrottled) {
             canvas.drawText("⚠", w - 90f, y, dropPaint)
         }
@@ -414,12 +418,12 @@ class FpsOverlayView(context: Context) : FrameLayout(context) {
 
     private fun drawCompactMode(canvas: Canvas) {
         // Just show: "60 FPS ⚡"
-        val fpsText = "%.0f".format(currentOutputFps)
+        val fpsText = if (detectionOnly) "N/A" else "%.0f".format(currentOutputFps)
         val compactFpsPaint = Paint(fpsPaint).apply { textSize = 30f }
         canvas.drawText(fpsText, 8f, 34f, compactFpsPaint)
 
         val labelX = compactFpsPaint.measureText(fpsText) + 12f
-        canvas.drawText("FPS", labelX, 34f, labelPaint)
+        canvas.drawText(if (detectionOnly) "DETECT" else "FPS", labelX, 34f, labelPaint)
 
         if (isGenerating) {
             canvas.drawText("⚡", 96f, 34f, genPaint)
